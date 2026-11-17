@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { progresso, validarResposta, type PerguntaDoFormulario } from "./respostas";
+import { progresso, TELEFONE_INVALIDO, validarResposta, type PerguntaDoFormulario } from "./respostas";
 
 const q = (
   type: PerguntaDoFormulario["type"],
@@ -22,6 +22,20 @@ describe("validarResposta", () => {
     expect(validarResposta(q("scale", { min: 1, max: 5 }), 5)).toEqual({ ok: true, valor: 5 });
     expect(validarResposta(q("scale", { min: 1, max: 5 }), 0).ok).toBe(false);
     expect(validarResposta(q("scale", { min: 0, max: 10 }), "7")).toEqual({ ok: true, valor: 7 });
+  });
+
+  it("telefone: com DDD, no formato brasileiro", () => {
+    const tel = q("phone");
+    expect(validarResposta(tel, "(37) 99876-0551")).toEqual({ ok: true, valor: "+55 37 99876-0551" });
+    expect(validarResposta(tel, "37998760551")).toEqual({ ok: true, valor: "+55 37 99876-0551" });
+    expect(validarResposta(tel, "+55 37 99876-0551")).toEqual({ ok: true, valor: "+55 37 99876-0551" });
+    expect(validarResposta(tel, "(37) 3322-1100")).toEqual({ ok: true, valor: "+55 37 3322-1100" });
+    expect(validarResposta(tel, "99876-0551")).toEqual({ ok: false, error: TELEFONE_INVALIDO });
+    expect(validarResposta(tel, "3322-1100")).toEqual({ ok: false, error: TELEFONE_INVALIDO });
+    expect(validarResposta(tel, "(37) 8876-0551 1")).toEqual({ ok: false, error: TELEFONE_INVALIDO });
+    expect(validarResposta(tel, "37 9987")).toEqual({ ok: false, error: TELEFONE_INVALIDO });
+    expect(validarResposta(tel, "não tenho")).toEqual({ ok: false, error: TELEFONE_INVALIDO });
+    expect(validarResposta(tel, 37998760551)).toEqual({ ok: false, error: "Resposta inválida." });
   });
 
   it("sim ou não", () => {

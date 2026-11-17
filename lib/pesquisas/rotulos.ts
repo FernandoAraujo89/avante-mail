@@ -54,6 +54,7 @@ export const TIPO_LABEL: Record<SurveyQuestionType, string> = {
   section: "Seção (título)",
   short_text: "Texto curto",
   long_text: "Texto longo",
+  phone: "Telefone",
   number: "Número",
   single_choice: "Escolha única",
   multiple_choice: "Múltipla escolha",

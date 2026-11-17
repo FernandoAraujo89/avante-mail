@@ -200,6 +200,7 @@ export function agregar(
 
     case "short_text":
     case "long_text":
+    case "phone":
       return {
         tipo: "texto",
         n: minhas.length,

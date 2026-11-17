@@ -3,6 +3,7 @@ import type {
   SurveyQuestionOptions,
   SurveyQuestionType,
 } from "@/lib/db/schema";
+import { formatBrazilianPhone, formatPhone, normalizePhone } from "@/lib/phone";
 
 // A resposta de cada tipo de pergunta: o que vale, o que conta como vazio e
 // quanto do formulário já foi respondido. Puro — o formulário no navegador e
@@ -22,6 +23,23 @@ export const RESPOSTA_TEXTO_MAX = 4000;
 
 /** Prefixo da escolha "Outro" com texto livre, guardado junto das opções. */
 export const OUTRO_PREFIXO = "outro:";
+
+export const TELEFONE_INVALIDO = "Confira o número com DDD. Ex.: (37) 99999-9999.";
+
+/**
+ * O telefone da resposta, no jeito que se escreve aqui (+55 37 99999-9999).
+ * Sem DDI vale como Brasil, e o DDD é obrigatório. `null` = não é um
+ * telefone válido (incompleto, sem DDD, letras).
+ */
+export function telefoneDaResposta(texto: string): string | null {
+  const e164 = normalizePhone(texto);
+  if (!e164) return null;
+  if (!e164.startsWith("+55")) return formatPhone(e164);
+  // A biblioteca aceita "99876-0551" lendo o 99 como DDD. Aqui o número do
+  // Brasil precisa ter DDD + 8 dígitos (fixo) ou DDD + 9 começando por 9.
+  if (!/^\+55[1-9][1-9](?:9\d{8}|[2-5]\d{7})$/.test(e164)) return null;
+  return formatBrazilianPhone(e164);
+}
 
 export function respostaVazia(valor: unknown): boolean {
   if (valor === null || valor === undefined) return true;
@@ -57,6 +75,12 @@ export function validarResposta(
         return { ok: false, error: `A resposta pode ter no máximo ${RESPOSTA_TEXTO_MAX} caracteres.` };
       }
       return { ok: true, valor: t };
+    }
+
+    case "phone": {
+      if (typeof valor !== "string") return { ok: false, error: "Resposta inválida." };
+      const telefone = telefoneDaResposta(valor);
+      return telefone ? { ok: true, valor: telefone } : { ok: false, error: TELEFONE_INVALIDO };
     }
 
     case "number": {

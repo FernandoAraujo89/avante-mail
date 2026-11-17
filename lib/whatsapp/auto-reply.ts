@@ -1,3 +1,5 @@
+import { formatBrazilianPhone } from "@/lib/phone";
+
 import { SERVICE_WINDOW_MS } from "./inbound";
 
 // Resposta automática do número de comunicados — lógica pura, sem I/O.
@@ -128,15 +130,8 @@ export function waMeLink(e164: string): string {
   return `https://wa.me/${e164.replace(/\D/g, "")}`;
 }
 
-/**
- * Número brasileiro no jeito que se escreve aqui: +55 37 99856-8320. O
- * formatador geral do sistema separa com espaço ("+55 37 99856 8320"), que é o
- * padrão internacional — correto, mas não é como o contato anota um telefone.
- */
-export function formatBrazilianPhone(e164: string): string | null {
-  const match = /^\+55(\d{2})(\d{4,5})(\d{4})$/.exec(e164);
-  return match ? `+55 ${match[1]} ${match[2]}-${match[3]}` : null;
-}
+// O formato brasileiro mora em lib/phone.ts (a pesquisa também usa).
+export { formatBrazilianPhone };
 
 export interface AutoReplyContent {
   /** Texto com o número no lugar de {telefone}. */

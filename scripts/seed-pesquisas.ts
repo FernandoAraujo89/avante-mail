@@ -35,6 +35,7 @@ type Pergunta = Omit<NewSurveyQuestion, "surveyId" | "position">;
 
 const secao = (label: string, help: string): Pergunta => ({ type: "section", label, help });
 const curta = (label: string, extra: Partial<Pergunta> = {}): Pergunta => ({ type: "short_text", label, ...extra });
+const telefone = (label: string, extra: Partial<Pergunta> = {}): Pergunta => ({ type: "phone", label, ...extra });
 const longa = (label: string, extra: Partial<Pergunta> = {}): Pergunta => ({ type: "long_text", label, ...extra });
 const numero = (label: string, extra: Partial<Pergunta> = {}): Pergunta => ({ type: "number", label, ...extra });
 const unica = (
@@ -79,7 +80,15 @@ const SUGERIDAS: Record<
       curta("Nome da empresa / razão social", { required: true }),
       curta("CNPJ ou identificador interno do parceiro", { required: true }),
       curta("Nome do responsável principal e cargo", { required: true }),
-      curta("Contato profissional: e-mail e telefone", { required: true }),
+      curta("E-mail profissional do responsável", { required: true }),
+      telefone("Telefone do responsável pela empresa", {
+        required: true,
+        help: "Com DDD. De preferência o WhatsApp.",
+      }),
+      telefone("Em qual WhatsApp você quer receber os comunicados oficiais da Avante?", {
+        required: true,
+        help: "Com DDD. Pode ser o mesmo número do responsável.",
+      }),
       unica("Há quanto tempo a empresa atua no mercado?", ["Até 2 anos", "3 a 5 anos", "6 a 10 anos", "Mais de 10 anos"]),
       unica(
         "Qual é a principal atividade da empresa?",

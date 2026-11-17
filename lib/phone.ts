@@ -58,6 +58,16 @@ export function formatPhone(e164: string | null | undefined): string {
 }
 
 /**
+ * Número brasileiro no jeito que se escreve aqui: +55 37 99856-8320. O
+ * formatador geral do sistema separa com espaço ("+55 37 99856 8320"), que é o
+ * padrão internacional — correto, mas não é como o contato anota um telefone.
+ */
+export function formatBrazilianPhone(e164: string): string | null {
+  const match = /^\+55(\d{2})(\d{4,5})(\d{4})$/.exec(e164);
+  return match ? `+55 ${match[1]} ${match[2]}-${match[3]}` : null;
+}
+
+/**
  * Extrai o PRIMEIRO telefone válido de um texto que pode conter vários números
  * na mesma célula (comum em planilhas exportadas), ex.:
  *   "91 98121-9276, (91) 98704-2212"      → "+5591981219276"

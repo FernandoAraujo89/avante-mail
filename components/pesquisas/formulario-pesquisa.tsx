@@ -1,10 +1,14 @@
 "use client";
 
+import { useState } from "react";
+
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { SurveyAnswerValue } from "@/lib/db/schema";
 import {
   OUTRO_PREFIXO,
+  TELEFONE_INVALIDO,
+  telefoneDaResposta,
   type PerguntaDoFormulario,
 } from "@/lib/pesquisas/respostas";
 import { cn } from "@/lib/utils";
@@ -98,6 +102,16 @@ export function FormularioPesquisa({
                 maxLength={4000}
                 disabled={somenteLeitura}
                 onChange={(e) => responder(p.id, e.target.value)}
+              />
+            ) : null}
+
+            {p.type === "phone" ? (
+              <CampoTelefone
+                rotuloId={rotuloId}
+                valor={valor}
+                somenteLeitura={somenteLeitura}
+                erro={erro}
+                onChange={(v) => responder(p.id, v)}
               />
             ) : null}
 
@@ -207,7 +221,7 @@ export function FormularioPesquisa({
               />
             ) : null}
 
-            {erro ? <p className="text-xs text-destructive">{erro}</p> : null}
+            {erro && p.type !== "phone" ? <p className="text-xs text-destructive">{erro}</p> : null}
           </div>
         );
       })}
@@ -291,6 +305,55 @@ function EscolhasCampo({
           ) : null}
         </label>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * Telefone com DDD. Guarda o que a pessoa digita e só passa adiante o número
+ * que vale, já no formato +55 37 99999-9999; incompleto conta como sem
+ * resposta. O aviso aparece quando ela sai do campo, não a cada tecla. Se ela
+ * tentar seguir com o número errado, o aviso é o do DDD, não o genérico.
+ */
+function CampoTelefone({
+  rotuloId,
+  valor,
+  somenteLeitura,
+  erro,
+  onChange,
+}: {
+  rotuloId: string;
+  valor: SurveyAnswerValue | null | undefined;
+  somenteLeitura: boolean;
+  erro?: string;
+  onChange: (valor: string | null) => void;
+}) {
+  const [texto, setTexto] = useState(typeof valor === "string" ? valor : "");
+  const [saiu, setSaiu] = useState(false);
+  const invalido = texto.trim() !== "" && telefoneDaResposta(texto) === null;
+  const mensagem = (saiu || erro) && invalido ? TELEFONE_INVALIDO : erro;
+
+  return (
+    <div className="flex flex-col gap-1">
+      <Input
+        aria-labelledby={rotuloId}
+        aria-invalid={mensagem ? true : undefined}
+        type="tel"
+        inputMode="tel"
+        autoComplete="tel"
+        placeholder="(37) 99999-9999"
+        className="max-w-64"
+        value={texto}
+        maxLength={30}
+        disabled={somenteLeitura}
+        onChange={(e) => {
+          const t = e.target.value;
+          setTexto(t);
+          onChange(t.trim() === "" ? null : telefoneDaResposta(t));
+        }}
+        onBlur={() => setSaiu(true)}
+      />
+      {mensagem ? <p className="text-xs text-destructive">{mensagem}</p> : null}
     </div>
   );
 }

@@ -1391,6 +1391,7 @@ export const SURVEY_QUESTION_TYPES = [
   "section",
   "short_text",
   "long_text",
+  "phone",
   "number",
   "single_choice",
   "multiple_choice",
