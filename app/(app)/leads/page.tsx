@@ -13,6 +13,7 @@ import {
   Magnet,
   RefreshCw,
   Search,
+  Split,
   Tags,
   Trash2,
   Webhook,
@@ -381,6 +382,12 @@ export default function LeadsPage() {
           <Link href="/leads/qualificacoes">
             <BadgeCheck />
             Qualificações
+          </Link>
+        </Button>
+        <Button variant="outline" asChild>
+          <Link href="/leads/distribuicao">
+            <Split />
+            Ganhos por funil
           </Link>
         </Button>
         <Button variant="outline" asChild>

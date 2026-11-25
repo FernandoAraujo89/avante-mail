@@ -694,6 +694,22 @@ export const leadStages = pgTable("lead_stages", {
   convertListId: uuid("convert_list_id").references(() => lists.id, {
     onDelete: "set null",
   }),
+  /**
+   * Funis do CRM (ids) cujo negócio GANHO traz o lead a ESTA etapa.
+   *
+   * O ganho vem do status do negócio, não de uma coluna do funil, e até
+   * 25/11/2026 caía sempre em `comprou`: quem fechava no funil Cliente Final
+   * ou Indicador virava parceiro White Label e recebia as campanhas de
+   * parceiro. Com os funis declarados aqui, cada ganho cai na etapa do seu
+   * funil ("Virou parceiro WL", "Virou parceiro Indicador", "Virou cliente
+   * final"), e a lista de conversão de cada etapa separa os públicos.
+   *
+   * Por ID, e não por nome, pela mesma razão dos funis acompanhados: renomear
+   * um funil no CRM não pode mandar cliente final para a lista de parceiros em
+   * silêncio. Vazio/nulo em todas = comportamento de antes (tudo em `comprou`).
+   * scripts/migrate-ganhos-por-funil.ts
+   */
+  funisDeGanho: text("funis_de_ganho").array(),
   active: boolean("active").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()

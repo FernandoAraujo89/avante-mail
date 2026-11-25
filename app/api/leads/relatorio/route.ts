@@ -15,6 +15,7 @@ import {
 import { contactEvents, contacts, getDb, leadStages } from "@/lib/db";
 import { ehLead } from "@/lib/leads";
 import {
+  ehEtapaDeGanho,
   ETAPA_DE_PERDA,
   etapasDoFunil,
   listarEtapas,
@@ -187,15 +188,51 @@ export async function GET() {
       ativas.map((e) => e.position),
       alcances.map((a) => a.maisFunda)
     );
-    const funil = ativas.map((e, i) => ({
-      slug: e.slug,
-      label: e.label,
-      converte: e.convertListId !== null,
-      // Todo lead entra pela primeira etapa; contar pela linha do tempo aqui
-      // perderia o convertido à mão que nunca "chegou" em etapa nenhuma.
-      passaram:
-        i === 0 ? (totais?.total ?? 0) + (convertidos?.total ?? 0) : passaram[i],
-    }));
+
+    // Ganho separado por funil (Virou parceiro WL, Virou parceiro Indicador,
+    // Virou cliente final): as etapas de ganho são SAÍDAS paralelas, não
+    // degraus em sequência. Pela posição, quem virou cliente final contaria
+    // também como parceiro WL. Com mais de uma etapa de ganho, cada uma mostra
+    // quem chegou NELA; com uma só (como sempre foi), nada muda.
+    const deGanho = ativas.filter(ehEtapaDeGanho);
+    const ganhoSeparado = deGanho.length > 1;
+    const chegaramEm = new Map<string, number>();
+    if (ganhoSeparado) {
+      const slugs = sql.join(deGanho.map((e) => sql`${e.slug}`), sql`, `);
+      const { rows } = await db.execute<{ slug: string; total: number }>(sql`
+        SELECT passagem.slug, count(DISTINCT passagem.id)::int AS total
+          FROM (
+            SELECT ${contactEvents.contactId} AS id,
+                   ${contactEvents.payload}->>'para' AS slug
+              FROM ${contactEvents}
+             WHERE ${contactEvents.type} = 'lead_stage_changed'
+            UNION ALL
+            SELECT ${contacts.id}, ${contacts.stage}
+              FROM ${contacts}
+             WHERE ${contacts.stage} IS NOT NULL
+          ) AS passagem
+         WHERE passagem.slug IN (${slugs})
+         GROUP BY passagem.slug`);
+      for (const r of rows) chegaramEm.set(r.slug, Number(r.total));
+    }
+
+    const funil = ativas.map((e, i) => {
+      const ganho = ganhoSeparado && ehEtapaDeGanho(e);
+      return {
+        slug: e.slug,
+        label: e.label,
+        converte: e.convertListId !== null,
+        /** Saída paralela do funil: conta quem chegou nela, não o acumulado. */
+        ganho,
+        // Todo lead entra pela primeira etapa; contar pela linha do tempo aqui
+        // perderia o convertido à mão que nunca "chegou" em etapa nenhuma.
+        passaram: ganho
+          ? (chegaramEm.get(e.slug) ?? 0)
+          : i === 0
+            ? (totais?.total ?? 0) + (convertidos?.total ?? 0)
+            : passaram[i],
+      };
+    });
 
     // Quem está em "Perdido" agora — fora da sequência do funil, mas não fora
     // do relatório. Nulo quando a etapa nem existe: a tela não mostra um zero

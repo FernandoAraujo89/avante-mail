@@ -40,6 +40,13 @@ export const ETAPA_DE_ENTRADA = "qualificado";
 export const ETAPA_DE_PERDA = "perdido";
 
 /**
+ * A etapa genérica do negócio GANHO no CRM. Vale quando o funil do ganho não
+ * tem etapa própria (`funisDeGanho` em /leads/etapas) — o comportamento de
+ * sempre. Com os funis declarados, cada ganho cai na etapa do seu funil.
+ */
+export const ETAPA_DE_COMPRA = "comprou";
+
+/**
  * Normaliza o que vem de fora para virar slug.
  *
  * O agente manda o rótulo do Pipedrive ("Passou por apresentação de produto"),
@@ -67,6 +74,8 @@ export interface EtapaDto {
   aliases: string[] | null;
   /** Chegar aqui converte o lead em parceiro, para esta lista. Nulo = manual. */
   convertListId: string | null;
+  /** Ids dos funis do CRM cujo negócio ganho cai nesta etapa. */
+  funisDeGanho: string[] | null;
   active: boolean;
 }
 

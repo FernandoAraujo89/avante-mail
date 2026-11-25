@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import type { LeadStageRow } from "@/lib/db";
 
-import { casarEtapa, etapasDoFunil, passaramPorEtapa } from "./etapas";
+import {
+  casarEtapa,
+  ehEtapaDeGanho,
+  etapaDoFunilDeGanho,
+  etapasDoFunil,
+  passaramPorEtapa,
+} from "./etapas";
 
 function etapa(
   slug: string,
@@ -18,6 +24,7 @@ function etapa(
     stopsNurturing: false,
     aliases: [],
     convertListId: null,
+    funisDeGanho: null,
     active: true,
     createdAt: new Date(0),
     updatedAt: new Date(0),
@@ -128,5 +135,48 @@ describe("passaramPorEtapa", () => {
     for (let i = 1; i < contagem.length; i++) {
       expect(contagem[i]).toBeLessThanOrEqual(contagem[i - 1]);
     }
+  });
+});
+
+describe("etapa própria do ganho por funil", () => {
+  const CONHECIDOS = [
+    { id: "id-wl", nome: "White Label - Inbound" },
+    { id: "id-cf", nome: "Cliente Final" },
+  ];
+  const ETAPAS = [
+    etapa("comprou", "Virou parceiro WL", 100, { funisDeGanho: ["id-wl"] }),
+    etapa("virou-cliente-final", "Virou cliente final", 102, { funisDeGanho: ["id-cf"] }),
+    etapa("perdido", "Perdido", 110),
+  ];
+
+  it("acha pelo id do funil (sincronização)", () => {
+    expect(etapaDoFunilDeGanho(ETAPAS, { id: "id-cf" })?.slug).toBe("virou-cliente-final");
+  });
+
+  it("acha pelo nome do funil, resolvido pelos funis conhecidos (webhook)", () => {
+    expect(
+      etapaDoFunilDeGanho(ETAPAS, { nome: " cliente final " }, CONHECIDOS)?.slug
+    ).toBe("virou-cliente-final");
+  });
+
+  it("funil sem etapa, nome desconhecido ou nada informado: null", () => {
+    expect(etapaDoFunilDeGanho(ETAPAS, { id: "id-sdr" })).toBeNull();
+    expect(etapaDoFunilDeGanho(ETAPAS, { nome: "Geladeira" }, CONHECIDOS)).toBeNull();
+    expect(etapaDoFunilDeGanho(ETAPAS, { nome: "Cliente Final" })).toBeNull();
+    expect(etapaDoFunilDeGanho(ETAPAS, {})).toBeNull();
+  });
+
+  it("entre duas etapas com o mesmo funil, a ativa vence a desativada", () => {
+    const duas = [
+      etapa("antiga", "Antiga", 90, { funisDeGanho: ["id-cf"], active: false }),
+      ...ETAPAS,
+    ];
+    expect(etapaDoFunilDeGanho(duas, { id: "id-cf" })?.slug).toBe("virou-cliente-final");
+  });
+
+  it("etapa de ganho é a genérica ou a que declara funil", () => {
+    expect(ehEtapaDeGanho(etapa("comprou", "Comprou", 100))).toBe(true);
+    expect(ehEtapaDeGanho(ETAPAS[1])).toBe(true);
+    expect(ehEtapaDeGanho(ETAPAS[2])).toBe(false);
   });
 });

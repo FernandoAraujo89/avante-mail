@@ -280,6 +280,45 @@ os leads perdidos com motivo (decisão do Fernando: os já perdidos entram).
 Depois disso a sincronização mantém a tag de cada lote recalculado.
 Desligar só para de manter; as tags ficam.
 
+**Ganho separado por funil (25/11/2026):** até aqui todo negócio ganho caía em
+`comprou` e convertia para UMA lista ("Parceiros WHITE LABEL"), fosse qual
+fosse o funil. Quem fechava em Cliente Final ou Indicador virava parceiro
+White Label e recebia as campanhas de parceiro e o Avante News. Agora a etapa
+de ganho pode ser uma por funil: `lead_stages.funis_de_ganho` (ids dos funis
+do CRM, no lápis de `/leads/etapas`) diz em quais funis o ganho traz o lead a
+esta etapa, e a lista de conversão de cada etapa separa os públicos:
+
+| Ganho no funil | Etapa | Lista |
+|---|---|---|
+| White Label - Inbound, Funil Outbound (Prospecção) | Virou parceiro WL | Parceiros White Label |
+| Indicador | Virou parceiro Indicador | Parceiros Indicadores |
+| Cliente Final | Virou cliente final | Clientes Finais |
+
+A regra é uma só (`etapaDoFunilDeGanho` em `lib/leads/etapas.ts`) nas duas
+portas: a sincronização acha pelo id do funil do negócio ganho
+(`lib/pipedrive/regra.ts`, vale o ganho mais recente num funil com etapa
+própria) e o webhook pelo nome do funil (`pipeline`), resolvido pelos funis da
+última passada. Ganho em funil sem etapa própria continua em `comprou`; sem
+nenhuma etapa com funil declarado, nada muda. Um funil pertence a uma etapa
+só (a API recusa o segundo). Por id e não por nome: renomear um funil no Hub
+não pode mandar cliente final para a lista de parceiros em silêncio.
+
+Quem foi convertido ANTES se acerta em `/leads/distribuicao` (Ganhos por
+funil): a conferência lê os negócios ganhos do espelho (`pipedrive_deals`),
+compara com as listas de cada parceiro/cliente e propõe entrar na lista do
+funil que ganhou e sair das outras listas de etapa de ganho
+(`lib/leads/distribuicao.ts`, pura; `distribuicao-db.ts`). Só fala de quem
+tem negócio ganho num funil configurado: contato sem ganho no CRM fica onde
+está. Quem ganhou em dois funis fica nas duas listas. Aplicar é sempre um ato
+de alguém na tela, e é correção: os eventos de lista ficam na linha do tempo
+já processados (nenhuma automação de "entrou na lista" dispara), a chegada
+registrada em `comprou` passa a dizer a etapa certa (`paraAntes` guarda a
+antiga) e quem sai de uma lista tem os percursos em andamento encerrados. No
+relatório, com mais de uma etapa de ganho elas são saídas paralelas (cada uma
+conta quem chegou nela, e a taxa é sobre o último degrau antes do ganho).
+Junto: a entrega do webhook que converte o lead não o devolve mais à lista de
+leads. Migração `migrate-ganhos-por-funil.ts` (só a coluna).
+
 **Caminho de volta (23/10, fim da tarde) — todo lead existe no Hub:** o
 Fernando decidiu que não pode haver lead "sem funil conhecido": os funis do
 Hub são os do Campanhas. Token e webhook do Hub passaram a cobrir os SEIS

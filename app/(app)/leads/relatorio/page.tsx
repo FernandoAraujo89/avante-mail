@@ -71,7 +71,14 @@ interface Relatorio {
     convertidos: number;
     mediaScore: number | null;
   };
-  funil: { slug: string; label: string; converte: boolean; passaram: number }[];
+  funil: {
+    slug: string;
+    label: string;
+    converte: boolean;
+    /** Etapa de ganho separada por funil: saída paralela, não degrau. */
+    ganho?: boolean;
+    passaram: number;
+  }[];
   /** Quem está em "Perdido" agora. Nulo quando a etapa não existe. */
   perdidos: number | null;
   qualificacoes: { slug: string; label: string; variant: string; total: number }[];
@@ -161,7 +168,12 @@ function Funil({ funil }: { funil: Relatorio["funil"] }) {
   return (
     <div className="grid gap-1.5">
       {funil.map((f, i) => {
-        const anterior = i > 0 ? funil[i - 1].passaram : null;
+        // As etapas de ganho por funil são saídas paralelas: a taxa de cada
+        // uma é sobre o último degrau antes do ganho, não sobre a vizinha.
+        const base = f.ganho
+          ? funil.slice(0, i).findLast((e) => !e.ganho)
+          : funil[i - 1];
+        const anterior = i > 0 && base ? base.passaram : null;
         const taxa =
           anterior && anterior > 0
             ? Math.round((f.passaram / anterior) * 100)
@@ -170,7 +182,7 @@ function Funil({ funil }: { funil: Relatorio["funil"] }) {
           <div key={f.slug} className="grid gap-1.5">
             {i > 0 ? (
               <p className="pl-1 text-xs text-muted-foreground">
-                ↓ {taxa}% avançam
+                ↓ {taxa}% {f.ganho ? `viram ${f.label.replace(/^virou\s+/i, "")}` : "avançam"}
               </p>
             ) : null}
             {/* O rótulo quebra em vez de cortar: com as etapas do Pipedrive
@@ -200,7 +212,9 @@ function Funil({ funil }: { funil: Relatorio["funil"] }) {
             </div>
             {f.converte ? (
               <p className="pl-1 text-xs text-success-dark">
-                quem chega aqui vira parceiro — contagem acumulada
+                {f.ganho
+                  ? "quem chega aqui sai do funil e entra na lista deste ganho"
+                  : "quem chega aqui vira parceiro — contagem acumulada"}
               </p>
             ) : null}
           </div>

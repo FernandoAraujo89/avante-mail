@@ -15,9 +15,13 @@ import { aplicarMudancaDoLead } from "@/lib/leads/mudanca";
 import { emitContactEvent, emitListDiff, emitTagDiff } from "@/lib/events";
 import { resolveListaDeLeads } from "@/lib/leads";
 import {
+  ehEtapaDeGanho,
   ETAPA_DE_ENTRADA,
+  etapaDoFunilDeGanho,
+  listarEtapas,
   resolverEtapa,
 } from "@/lib/leads/etapas";
+import { lerFunisDaUltimaPassada } from "@/lib/pipedrive/funis";
 import { resolverQualificacao } from "@/lib/leads/qualificacoes";
 import {
   costurarVisitante,
@@ -299,8 +303,22 @@ export async function processarEntrada(args: {
   const etapaPedida =
     campos.stage ??
     (typeof padroes.stage === "string" ? padroes.stage : null);
-  const etapa = etapaPedida ? await resolverEtapa(etapaPedida) : null;
+  let etapa = etapaPedida ? await resolverEtapa(etapaPedida) : null;
   if (etapaPedida && !etapa) recusas.etapa = etapaPedida;
+
+  // Ganho separado por funil: o CRM avisa o ganho pela etapa genérica, e o
+  // funil do negócio (`pipeline`) diz se virou parceiro WL, indicador ou
+  // cliente final. A MESMA regra da sincronização (lib/pipedrive/regra.ts) —
+  // sem isto o webhook, que chega antes, converteria todo ganho para a lista
+  // da etapa genérica. Nenhuma etapa com funil declarado = nada muda.
+  if (etapa && campos.pipeline && ehEtapaDeGanho(etapa)) {
+    const etapas = await listarEtapas(true);
+    if (etapas.some((e) => (e.funisDeGanho ?? []).length > 0)) {
+      const funis = (await lerFunisDaUltimaPassada())?.funis ?? [];
+      etapa =
+        etapaDoFunilDeGanho(etapas, { nome: campos.pipeline }, funis) ?? etapa;
+    }
+  }
 
   let contactId: string;
   let acao: AcaoDaEntrega;
@@ -469,7 +487,10 @@ export async function processarEntrada(args: {
   // de parceiros, e daí em diante toda campanha de parceiro os alcançaria.
   const destino = await destinoDoLead(listId);
 
-  if (destino.listId) {
+  // Quem esta mesma entrega CONVERTEU em parceiro (ganho no CRM) já saiu das
+  // listas de leads: devolvê-lo à lista de leads deixaria um parceiro nela e
+  // dispararia a automação de "entrou na lista de leads" para quem comprou.
+  if (destino.listId && !convertidoPara) {
     const inserido = await db
       .insert(contactLists)
       .values({ contactId, listId: destino.listId })

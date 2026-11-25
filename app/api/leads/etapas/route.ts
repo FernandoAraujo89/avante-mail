@@ -84,7 +84,9 @@ export async function GET() {
       // Quais funis do Pipedrive alimentam esta lista. `ligada` diz se este
       // ambiente tem o token — sem ele, nada sincroniza e a tela precisa dizer.
       sincronizacao: {
-        ligada: Boolean(process.env.PIPEDRIVE_API_TOKEN),
+        ligada: Boolean(
+          process.env.NRG_HUB_API_TOKEN || process.env.PIPEDRIVE_API_TOKEN
+        ),
         ...(funis ?? { funis: [], ausentes: [], quando: null }),
       },
     });
@@ -233,6 +235,34 @@ export async function PATCH(request: NextRequest) {
         );
       }
       patch.convertListId = destino.id;
+    }
+
+    // Funis de ganho: negócio GANHO num destes funis do CRM cai nesta etapa
+    // (em vez da genérica). Um funil pertence a UMA etapa só — em duas, a
+    // escolha entre "virou parceiro" e "virou cliente final" seria um sorteio.
+    if (Array.isArray(body.funisDeGanho)) {
+      const funis: string[] = [
+        ...new Set<string>(
+          body.funisDeGanho
+            .filter((f: unknown): f is string => typeof f === "string")
+            .map((f: string) => f.trim())
+            .filter(Boolean)
+        ),
+      ];
+      if (funis.length > 0) {
+        const outras = (await listarEtapas(true)).filter(
+          (e) => e.id !== id && (e.funisDeGanho ?? []).some((f) => funis.includes(f))
+        );
+        if (outras.length > 0) {
+          return NextResponse.json(
+            {
+              error: `O ganho de um funil cai em uma etapa só, e um dos funis escolhidos já está em "${outras[0].label}". Tire de lá antes.`,
+            },
+            { status: 409 }
+          );
+        }
+      }
+      patch.funisDeGanho = funis.length > 0 ? funis : null;
     }
 
     // O slug NÃO se edita: é o que o webhook do agente manda. Trocá-lo faria

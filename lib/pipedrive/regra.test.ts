@@ -13,6 +13,7 @@ function etapa(slug: string, label: string, position: number): LeadStageRow {
     stopsNurturing: false,
     aliases: [],
     convertListId: null,
+    funisDeGanho: null,
     active: true,
     createdAt: new Date(0),
     updatedAt: new Date(0),
@@ -207,5 +208,80 @@ describe("decidirPelosNegocios", () => {
     ]);
     expect(d.etapa?.slug).toBe("qualificar-lead");
     expect(d.funil).toBe("White Label - Inbound");
+  });
+});
+
+describe("ganho separado por funil", () => {
+  const WL = "funil-wl";
+  const OUTBOUND = "funil-outbound";
+  const INDICADOR = "funil-indicador";
+  const CLIENTE = "funil-cliente-final";
+  const SDR = "funil-sdr";
+
+  const comFunis = (e: LeadStageRow, funis: string[]): LeadStageRow => ({
+    ...e,
+    funisDeGanho: funis,
+  });
+  const POR_FUNIL: LeadStageRow[] = [
+    ...ETAPAS.filter((e) => e.slug !== "comprou"),
+    comFunis(etapa("comprou", "Virou parceiro WL", 100), [WL, OUTBOUND]),
+    comFunis(etapa("virou-parceiro-indicador", "Virou parceiro Indicador", 101), [INDICADOR]),
+    comFunis(etapa("virou-cliente-final", "Virou cliente final", 102), [CLIENTE]),
+  ];
+
+  const ganho = (funilId: string, updateTime: string): NegocioDoLead => ({
+    ...negocio("won", "Qualquer etapa", updateTime),
+    funilId,
+    funil: funilId,
+  });
+
+  it("cada funil leva o ganho para a etapa dele", () => {
+    expect(decidir([ganho(WL, "2026-11-20T10:00:00Z")], POR_FUNIL).etapa?.slug).toBe("comprou");
+    expect(decidir([ganho(OUTBOUND, "2026-11-20T10:00:00Z")], POR_FUNIL).etapa?.slug).toBe("comprou");
+    expect(decidir([ganho(INDICADOR, "2026-11-20T10:00:00Z")], POR_FUNIL).etapa?.slug).toBe(
+      "virou-parceiro-indicador"
+    );
+    expect(decidir([ganho(CLIENTE, "2026-11-20T10:00:00Z")], POR_FUNIL).etapa?.slug).toBe(
+      "virou-cliente-final"
+    );
+  });
+
+  it("ganho em funil sem etapa própria cai na genérica, como antes", () => {
+    const d = decidir([ganho(SDR, "2026-11-20T10:00:00Z")], POR_FUNIL);
+    expect(d.etapa?.slug).toBe("comprou");
+  });
+
+  it("sem nenhuma etapa com funil declarado, todo ganho é comprou", () => {
+    for (const funil of [WL, INDICADOR, CLIENTE]) {
+      expect(decidir([ganho(funil, "2026-11-20T10:00:00Z")]).etapa?.slug).toBe("comprou");
+    }
+  });
+
+  it("ganho mais novo em funil sem etapa não apaga o tipo do outro ganho", () => {
+    const d = decidir(
+      [ganho(CLIENTE, "2026-11-10T10:00:00Z"), ganho(SDR, "2026-11-20T10:00:00Z")],
+      POR_FUNIL
+    );
+    expect(d.etapa?.slug).toBe("virou-cliente-final");
+    expect(d.funil).toBe(CLIENTE);
+  });
+
+  it("com ganho em dois funis com etapa, vale o mais recente", () => {
+    const d = decidir(
+      [ganho(INDICADOR, "2026-11-10T10:00:00Z"), ganho(WL, "2026-11-20T10:00:00Z")],
+      POR_FUNIL
+    );
+    expect(d.etapa?.slug).toBe("comprou");
+  });
+
+  it("o ganho continua vencendo o negócio aberto, com a etapa do funil dele", () => {
+    const d = decidir(
+      [
+        ganho(CLIENTE, "2026-11-10T10:00:00Z"),
+        { ...negocio("open", "Realizar contato", "2026-11-22T10:00:00Z"), funilId: WL },
+      ],
+      POR_FUNIL
+    );
+    expect(d.etapa?.slug).toBe("virou-cliente-final");
   });
 });

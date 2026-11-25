@@ -2,13 +2,14 @@ import { asc, eq } from "drizzle-orm";
 
 import { getDb, leadStages, type LeadStageRow } from "@/lib/db";
 import {
+  ETAPA_DE_COMPRA,
   ETAPA_DE_ENTRADA,
   ETAPA_DE_PERDA,
   slugDaEtapa,
 } from "@/components/leads/estagios";
 
 // Reexportados daqui para o servidor ter um lugar só de onde importar.
-export { ETAPA_DE_ENTRADA, ETAPA_DE_PERDA, slugDaEtapa };
+export { ETAPA_DE_COMPRA, ETAPA_DE_ENTRADA, ETAPA_DE_PERDA, slugDaEtapa };
 
 /**
  * As etapas do funil, que espelham o Pipedrive e chegam por webhook.
@@ -65,6 +66,41 @@ export function casarEtapa(
     ) ??
     null
   );
+}
+
+/** Um funil do CRM, como a sincronização o viu na última passada. */
+export interface FunilDoCrm {
+  id: string;
+  nome: string;
+}
+
+/** A etapa representa um negócio GANHO: a genérica, ou uma com funis próprios. */
+export function ehEtapaDeGanho(etapa: LeadStageRow): boolean {
+  return etapa.slug === ETAPA_DE_COMPRA || (etapa.funisDeGanho ?? []).length > 0;
+}
+
+/**
+ * A etapa PRÓPRIA do ganho num funil do CRM ("Virou cliente final" para o
+ * funil Cliente Final). Null quando nenhuma etapa declara o funil: quem chama
+ * cai na etapa genérica (`comprou`), que é o comportamento de antes.
+ *
+ * A sincronização manda o ID do funil; o webhook só tem o NOME, resolvido
+ * pelos funis da última passada (`conhecidos`). Pura, como `casarEtapa`.
+ */
+export function etapaDoFunilDeGanho(
+  etapas: LeadStageRow[],
+  funil: { id?: string | null; nome?: string | null },
+  conhecidos: FunilDoCrm[] = []
+): LeadStageRow | null {
+  const nome = funil.nome ? slugDaEtapa(funil.nome) : "";
+  const id =
+    funil.id?.trim() ||
+    (nome ? conhecidos.find((f) => slugDaEtapa(f.nome) === nome)?.id : "") ||
+    "";
+  if (!id) return null;
+  const candidatas = etapas.filter((e) => (e.funisDeGanho ?? []).includes(id));
+  // Desativada só vale se não houver uma ativa com o mesmo funil.
+  return candidatas.find((e) => e.active) ?? candidatas[0] ?? null;
 }
 
 /**

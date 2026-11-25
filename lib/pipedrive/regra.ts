@@ -1,5 +1,10 @@
 import type { LeadQualificationRow, LeadStageRow } from "@/lib/db";
-import { casarEtapa, ETAPA_DE_PERDA } from "@/lib/leads/etapas";
+import {
+  casarEtapa,
+  ETAPA_DE_COMPRA,
+  ETAPA_DE_PERDA,
+  etapaDoFunilDeGanho,
+} from "@/lib/leads/etapas";
 import { casarQualificacao } from "@/lib/leads/qualificacoes";
 
 /**
@@ -27,6 +32,8 @@ export interface NegocioDoLead {
   updateTime: string;
   /** Nome do funil do CRM em que o negócio está (para a ficha do lead). */
   funil?: string | null;
+  /** Id do funil no CRM: é por ele que o ganho acha a etapa própria do funil. */
+  funilId?: string | null;
   /** Motivo da perda escrito no CRM (negócio perdido). */
   motivoPerda?: string | null;
   /** Quando o negócio foi fechado, segundo o CRM. */
@@ -61,8 +68,6 @@ export interface DecisaoDoLead {
 
 const SEM_PERDA: PerdaDoLead = { motivo: null, em: null };
 
-const ETAPA_DE_COMPRA = "comprou";
-
 /** Mais recente primeiro. */
 function porAtualizacao(a: NegocioDoLead, b: NegocioDoLead): number {
   return b.updateTime.localeCompare(a.updateTime);
@@ -93,8 +98,16 @@ export function decidirPelosNegocios(
   if (ganhos.length > 0) {
     // Comprou vence tudo: um negócio aberto ao lado (outro produto, um
     // aditivo) não desfaz a compra.
-    base = ganhos[0];
-    etapa = casarEtapa(etapas, ETAPA_DE_COMPRA);
+    //
+    // O ganho cai na etapa PRÓPRIA do funil dele ("Virou cliente final"),
+    // quando alguma etapa declara o funil. Vale o ganho mais recente num funil
+    // com etapa própria: um ganho mais novo num funil sem etapa não pode
+    // apagar o tipo que o outro já disse. Sem nenhum, a genérica, como sempre.
+    const proprio = ganhos
+      .map((n) => ({ negocio: n, etapa: etapaDoFunilDeGanho(etapas, { id: n.funilId }) }))
+      .find((g) => g.etapa);
+    base = proprio?.negocio ?? ganhos[0];
+    etapa = proprio?.etapa ?? casarEtapa(etapas, ETAPA_DE_COMPRA);
     if (!etapa) recusas++;
   } else if (abertos.length > 0) {
     // Negócio aberto vence o perdido. Entre abertos, vale o mais adiantado

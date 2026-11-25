@@ -47,7 +47,7 @@ interface Resposta {
   pontos: Record<string, number>;
   sincronizacao: {
     ligada: boolean;
-    funis: { id: number; nome: string }[];
+    funis: { id: string; nome: string }[];
     ausentes: string[];
     quando: string | null;
   };
@@ -88,6 +88,8 @@ interface Edicao {
   label: string;
   aliases: string;
   convertListId: string;
+  /** Ids dos funis do CRM cujo negócio ganho cai nesta etapa. */
+  funisDeGanho: string[];
 }
 
 export default function EtapasPage() {
@@ -201,6 +203,7 @@ export default function EtapasPage() {
       label: e.label,
       aliases: (e.aliases ?? []).join("\n"),
       convertListId: e.convertListId ?? "nao",
+      funisDeGanho: e.funisDeGanho ?? [],
     });
   }
 
@@ -214,6 +217,7 @@ export default function EtapasPage() {
         .map((a) => a.trim())
         .filter(Boolean),
       convertListId: edicao.convertListId === "nao" ? null : edicao.convertListId,
+      funisDeGanho: edicao.funisDeGanho,
     });
     if (ok) setEdicao(null);
   }
@@ -234,6 +238,10 @@ export default function EtapasPage() {
   }
 
   const etapas = dados?.etapas ?? [];
+  const funisDoCrm = dados?.sincronizacao.funis ?? [];
+  /** Nome do funil pelo id; um id que o CRM não mostra mais aparece cru. */
+  const nomeDoFunil = (id: string) =>
+    funisDoCrm.find((f) => String(f.id) === id)?.nome ?? `#${id}`;
   const { itensDaPagina, ancora, paginacao } = usePaginacao(etapas, {
     chave: "etapas",
   });
@@ -277,6 +285,18 @@ export default function EtapasPage() {
             <span className="font-medium">apelido</span>. Comprou e Perdido são
             a exceção: vêm do status do negócio (ganho ou perdido), não de uma
             coluna de lá.
+          </p>
+          <p className="text-muted-foreground">
+            O <span className="font-medium">ganho</span> pode ter uma etapa por
+            funil do CRM: no lápis, marque em quais funis o negócio ganho traz o
+            lead a esta etapa (Virou parceiro WL, Virou parceiro Indicador,
+            Virou cliente final) e a lista em que ele entra. Ganho em funil sem
+            etapa marcada continua caindo em Comprou. Quem já foi convertido
+            antes se acerta em{" "}
+            <Link href="/leads/distribuicao" className="underline">
+              Ganhos por funil
+            </Link>
+            .
           </p>
           <p className="text-muted-foreground">
             Os <span className="font-medium">pontos</span> entram no Lead Score
@@ -402,6 +422,11 @@ export default function EtapasPage() {
                           title={(e.aliases ?? []).join(" · ")}
                         >
                           Também: {(e.aliases ?? []).join(" · ")}
+                        </p>
+                      ) : null}
+                      {(e.funisDeGanho ?? []).length > 0 ? (
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          Ganho em: {(e.funisDeGanho ?? []).map(nomeDoFunil).join(" · ")}
                         </p>
                       ) : null}
                       {e.convertListId ? (
@@ -584,6 +609,51 @@ export default function EtapasPage() {
                 <p className="text-xs text-muted-foreground">
                   Convertido, o lead sai do funil e passa a receber as campanhas
                   da lista escolhida. O consentimento de e-mail não muda.
+                </p>
+              </div>
+              <div className="grid gap-1.5">
+                <Label>Negócio ganho nestes funis do CRM cai nesta etapa</Label>
+                {funisDoCrm.length === 0 && edicao.funisDeGanho.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    A sincronização com o CRM ainda não rodou neste ambiente,
+                    então não há funis para escolher.
+                  </p>
+                ) : (
+                  <div className="grid gap-1.5">
+                    {[
+                      ...funisDoCrm.map((f) => String(f.id)),
+                      // Marcado antes e que o CRM não mostra mais: continua na
+                      // lista para poder ser desmarcado.
+                      ...edicao.funisDeGanho.filter(
+                        (id) => !funisDoCrm.some((f) => String(f.id) === id)
+                      ),
+                    ].map((id) => (
+                      <label
+                        key={id}
+                        className="flex cursor-pointer items-center gap-2 text-sm"
+                      >
+                        <input
+                          type="checkbox"
+                          className="size-4 accent-[#1D50DC]"
+                          checked={edicao.funisDeGanho.includes(id)}
+                          onChange={(ev) =>
+                            setEdicao({
+                              ...edicao,
+                              funisDeGanho: ev.target.checked
+                                ? [...edicao.funisDeGanho, id]
+                                : edicao.funisDeGanho.filter((f) => f !== id),
+                            })
+                          }
+                        />
+                        {nomeDoFunil(id)}
+                      </label>
+                    ))}
+                  </div>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  Use nas etapas de ganho. Sem nenhum funil marcado, a etapa só
+                  recebe quem o CRM trouxer pelo nome dela. Um funil vale para
+                  uma etapa só.
                 </p>
               </div>
             </div>

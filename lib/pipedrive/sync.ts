@@ -588,7 +588,12 @@ async function recalcularLeads(
     for (const n of negocios) {
       if (!n.contactId) continue;
       const lista = porContato.get(n.contactId) ?? [];
-      lista.push({ ...n, funil: nomesDosFunis.get(n.pipelineId) ?? null });
+      lista.push({
+        ...n,
+        funil: nomesDosFunis.get(n.pipelineId) ?? null,
+        // É pelo id do funil que o ganho acha a etapa própria (regra.ts).
+        funilId: n.pipelineId,
+      });
       porContato.set(n.contactId, lista);
     }
 
