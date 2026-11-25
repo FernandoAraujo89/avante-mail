@@ -162,7 +162,7 @@ async function analisar(ids?: string[]): Promise<Analise> {
   const slugsDeGanho = todasAsEtapas.filter(ehEtapaDeGanho).map((e) => e.slug);
   const para = sql<string>`${contactEvents.payload}->>'para'`;
   const listasDe = new Map<string, string[]>();
-  const registrada = new Map<string, string>();
+  const registradas = new Map<string, Set<string>>();
   for (const lote of emLotes(contatos, LOTE)) {
     const [associacoes, chegadas] = await Promise.all([
       db
@@ -188,8 +188,13 @@ async function analisar(ids?: string[]): Promise<Analise> {
       doContato.push(a.listId);
       listasDe.set(a.contactId, doContato);
     }
-    // Em ordem de chegada: a última sobrescreve, e é a que vale.
-    for (const c of chegadas) registrada.set(c.contactId, c.para);
+    // Todas as chegadas em etapa de ganho, não só a última: a errada de
+    // antes continua contando no filtro da etapa enquanto existir.
+    for (const c of chegadas) {
+      const doContato = registradas.get(c.contactId) ?? new Set<string>();
+      doContato.add(c.para);
+      registradas.set(c.contactId, doContato);
+    }
   }
 
   // 3. A proposta de cada um.
@@ -199,7 +204,7 @@ async function analisar(ids?: string[]): Promise<Analise> {
       ganhos: ganhos.get(id) ?? [],
       listasAtuais: listasDe.get(id) ?? [],
       etapas,
-      etapaRegistrada: registrada.get(id) ?? null,
+      etapasRegistradas: [...(registradas.get(id) ?? [])],
     });
     if (proposta && temMudanca(proposta)) propostas.set(id, proposta);
   }
@@ -243,12 +248,13 @@ async function analisar(ids?: string[]): Promise<Analise> {
         .sort((a, b) => a.name.localeCompare(b.name, "pt-BR")),
       entrar: p.entrar.map(ref),
       sair: p.sair.map(ref),
-      corrigirEtapa: p.corrigirDe
-        ? {
-            de: rotuloDaEtapa.get(p.corrigirDe) ?? p.corrigirDe,
-            para: rotuloDaEtapa.get(p.etapa) ?? p.etapa,
-          }
-        : null,
+      corrigirEtapa:
+        p.corrigirDe.length > 0
+          ? {
+              de: p.corrigirDe.map((s) => rotuloDaEtapa.get(s) ?? s).join(" e "),
+              para: rotuloDaEtapa.get(p.etapa) ?? p.etapa,
+            }
+          : null,
       automacoesEmAndamento: emAndamento.get(id) ?? 0,
     };
   });
@@ -337,19 +343,19 @@ export async function aplicarDistribuicao(ids: string[]): Promise<ResultadoDaDis
       );
     }
 
-    if (p.corrigirDe) {
+    for (const errada of p.corrigirDe) {
       // A chegada na etapa de ganho passa a dizer o tipo certo; o que estava
       // escrito fica em `paraAntes`. A conversão (`para` nulo) acompanha.
       await db
         .update(contactEvents)
         .set({
-          payload: sql`jsonb_set(${contactEvents.payload}, '{para}', to_jsonb(${p.etapa}::text)) || jsonb_build_object('paraAntes', ${p.corrigirDe}::text, 'corrigidoPor', ${ORIGEM}::text)`,
+          payload: sql`jsonb_set(${contactEvents.payload}, '{para}', to_jsonb(${p.etapa}::text)) || jsonb_build_object('paraAntes', ${errada}::text, 'corrigidoPor', ${ORIGEM}::text)`,
         })
         .where(
           and(
             eq(contactEvents.contactId, contactId),
             eq(contactEvents.type, "lead_stage_changed"),
-            sql`${contactEvents.payload}->>'para' = ${p.corrigirDe}`
+            sql`${contactEvents.payload}->>'para' = ${errada}`
           )
         );
       await db
@@ -361,12 +367,12 @@ export async function aplicarDistribuicao(ids: string[]): Promise<ResultadoDaDis
           and(
             eq(contactEvents.contactId, contactId),
             eq(contactEvents.type, "lead_stage_changed"),
-            sql`${contactEvents.payload}->>'de' = ${p.corrigirDe}`,
+            sql`${contactEvents.payload}->>'de' = ${errada}`,
             sql`${contactEvents.payload}->>'para' is null`
           )
         );
-      resultado.etapasCorrigidas++;
     }
+    if (p.corrigirDe.length > 0) resultado.etapasCorrigidas++;
 
     if (p.sair.length > 0) {
       const listas = p.sair.map((l) => `"${nomeDaLista.get(l) ?? l}"`).join(", ");

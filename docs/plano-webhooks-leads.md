@@ -329,6 +329,16 @@ pelo webhook direto no ganho) nunca convertia, porque não havia chegada;
 `aplicarMudancaDoLead` converte quando a notícia confirma que ele continua
 ali, sem novo evento de etapa.
 
+Terceiro acerto (25/11, visto pelo Fernando no filtro "Virou parceiro WL" de
+`/leads`, que mostrava 74 contatos e só 20 eram de funil White Label): o
+filtro e o cartão de uma etapa que converte contam quem tem uma chegada nela
+na linha do tempo, e a conferência só corrigia a ÚLTIMA chegada de ganho. Quem
+foi convertido errado e depois certo ficava com as duas e seguia contando em
+parceiro WL. A conferência agora corrige TODAS as chegadas em etapa de ganho
+que não são do contato. O filtro e o cartão passaram a contar só quem continua
+convertido (negócio reaberto no CRM devolve o contato a lead), e os textos
+deixaram de chamar todo ganho de "parceiro": o selo da linha é o nome da etapa.
+
 **Caminho de volta (23/10, fim da tarde) — todo lead existe no Hub:** o
 Fernando decidiu que não pode haver lead "sem funil conhecido": os funis do
 Hub são os do Campanhas. Token e webhook do Hub passaram a cobrir os SEIS

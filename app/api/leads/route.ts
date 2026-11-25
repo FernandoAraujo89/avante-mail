@@ -21,7 +21,7 @@ import {
   LEAD_SCORE_BANDS,
   type LeadScoreBand,
 } from "@/lib/db";
-import { ehLead } from "@/lib/leads";
+import { ehLead, naoEhLead } from "@/lib/leads";
 import { lerFunisDaUltimaPassada } from "@/lib/pipedrive/funis";
 import { ETAPA_DE_PERDA, listarEtapas } from "@/lib/leads/etapas";
 import { listarQualificacoes } from "@/lib/leads/qualificacoes";
@@ -82,6 +82,9 @@ export async function GET(request: NextRequest) {
             )
         )
       );
+      // E continua convertido: quem chegou no ganho e depois teve o negócio
+      // reaberto no CRM voltou a ser lead, e não é parceiro nem cliente.
+      condicoes.push(naoEhLead());
     } else {
       condicoes.push(ehLead());
     }
@@ -239,10 +242,13 @@ export async function GET(request: NextRequest) {
       const chegadas = await db
         .select({ para, total: countDistinct(contactEvents.contactId) })
         .from(contactEvents)
+        .innerJoin(contacts, eq(contacts.id, contactEvents.contactId))
         .where(
           and(
             eq(contactEvents.type, "lead_stage_changed"),
-            inArray(para, comConversao.map((e) => e.slug))
+            inArray(para, comConversao.map((e) => e.slug)),
+            // O mesmo recorte do filtro: só quem continua convertido.
+            naoEhLead()
           )
         )
         .groupBy(para);

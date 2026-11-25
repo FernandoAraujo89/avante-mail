@@ -33,14 +33,14 @@ describe("proporDistribuicao", () => {
       ganhos: [ganho(CLIENTE)],
       listasAtuais: [L_WL],
       etapas: ETAPAS,
-      etapaRegistrada: "comprou",
+      etapasRegistradas: ["comprou"],
     });
     expect(p).toEqual({
       etapa: "virou-cliente-final",
       etapas: ["virou-cliente-final"],
       entrar: [L_CF],
       sair: [L_WL],
-      corrigirDe: "comprou",
+      corrigirDe: ["comprou"],
     });
   });
 
@@ -56,7 +56,7 @@ describe("proporDistribuicao", () => {
         ganhos: [ganho(funil)],
         listasAtuais: [L_WL, L_OURO],
         etapas: ETAPAS,
-        etapaRegistrada: "comprou",
+        etapasRegistradas: ["comprou"],
       });
       expect(p && temMudanca(p)).toBe(false);
     }
@@ -76,12 +76,12 @@ describe("proporDistribuicao", () => {
       ganhos: [ganho(INDICADOR, "2026-10-01T10:00:00Z"), ganho(WL, "2026-11-20T10:00:00Z")],
       listasAtuais: [L_WL],
       etapas: ETAPAS,
-      etapaRegistrada: "comprou",
+      etapasRegistradas: ["comprou"],
     });
     expect(p?.etapas).toEqual(["comprou", "virou-parceiro-indicador"]);
     expect(p?.entrar).toEqual([L_IND]);
     expect(p?.sair).toEqual([]);
-    expect(p?.corrigirDe).toBeNull();
+    expect(p?.corrigirDe).toEqual([]);
   });
 
   it("sem ganho em funil configurado, não há proposta: o contato fica onde está", () => {
@@ -95,7 +95,7 @@ describe("proporDistribuicao", () => {
     const p = proporDistribuicao({ ganhos: [ganho(CLIENTE)], listasAtuais: [], etapas: ETAPAS });
     expect(p?.entrar).toEqual([L_CF]);
     expect(p?.sair).toEqual([]);
-    expect(p?.corrigirDe).toBeNull();
+    expect(p?.corrigirDe).toEqual([]);
   });
 
   it("lista certa e linha do tempo errada: só corrige o ganho registrado", () => {
@@ -103,12 +103,34 @@ describe("proporDistribuicao", () => {
       ganhos: [ganho(CLIENTE)],
       listasAtuais: [L_CF],
       etapas: ETAPAS,
-      etapaRegistrada: "comprou",
+      etapasRegistradas: ["comprou"],
     });
     expect(p?.entrar).toEqual([]);
     expect(p?.sair).toEqual([]);
-    expect(p?.corrigirDe).toBe("comprou");
+    expect(p?.corrigirDe).toEqual(["comprou"]);
     expect(p && temMudanca(p)).toBe(true);
+  });
+
+  it("convertido errado e depois certo: a chegada errada ainda é corrigida", () => {
+    // O cliente final que foi para parceiros WL, voltou a lead e foi
+    // reconvertido certo tem as DUAS chegadas; a de parceiro WL é a errada.
+    const p = proporDistribuicao({
+      ganhos: [ganho(CLIENTE)],
+      listasAtuais: [L_CF],
+      etapas: ETAPAS,
+      etapasRegistradas: ["comprou", "virou-cliente-final", "comprou"],
+    });
+    expect(p?.corrigirDe).toEqual(["comprou"]);
+  });
+
+  it("chegada certa registrada: nada a corrigir", () => {
+    const p = proporDistribuicao({
+      ganhos: [ganho(CLIENTE)],
+      listasAtuais: [L_CF],
+      etapas: ETAPAS,
+      etapasRegistradas: ["virou-cliente-final"],
+    });
+    expect(p && temMudanca(p)).toBe(false);
   });
 });
 

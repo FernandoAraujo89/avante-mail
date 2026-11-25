@@ -460,7 +460,7 @@ export default function LeadsPage() {
                   {dados?.acumulado[e.slug] ?? 0}
                 </p>
                 <p className="mt-0.5 text-xs text-success-dark">
-                  chegaram e viraram parceiros
+                  chegaram e foram convertidos
                 </p>
               </button>
             ) : (
@@ -541,7 +541,7 @@ export default function LeadsPage() {
                 .map((e) => (
                   <SelectItem key={e.slug} value={e.slug}>
                     {e.convertListId
-                      ? `${e.label} — viraram parceiros (${dados?.acumulado[e.slug] ?? 0})`
+                      ? `${e.label}, convertidos (${dados?.acumulado[e.slug] ?? 0})`
                       : `${e.label} (${dados?.funil[e.slug] ?? 0})`}
                   </SelectItem>
                 ))}
@@ -829,8 +829,12 @@ export default function LeadsPage() {
                   <TableCell>
                     {lead.stage === null ? (
                       // Só aparece no filtro por etapa que converte: o contato
-                      // comprou e saiu do funil.
-                      <Badge variant="success">Virou parceiro</Badge>
+                      // ganhou e saiu do funil. O selo diz QUAL ganho (parceiro
+                      // WL, indicador ou cliente final), que é a etapa filtrada.
+                      <Badge variant="success">
+                        {(dados?.etapas ?? []).find((e) => e.slug === estagio)
+                          ?.label ?? "Convertido"}
+                      </Badge>
                     ) : (
                       <>
                         <span className="text-sm">

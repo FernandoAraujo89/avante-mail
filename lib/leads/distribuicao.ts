@@ -55,12 +55,16 @@ export interface PropostaDeDistribuicao {
   entrar: string[];
   /** Listas geridas em que ele está e não deveria. */
   sair: string[];
-  /** A linha do tempo registra o ganho nesta outra etapa (a corrigir). */
-  corrigirDe: string | null;
+  /**
+   * Etapas de ganho em que a linha do tempo diz que ele chegou e que NÃO são
+   * dele (a corrigir). É por elas que o filtro "Virou parceiro WL" de /leads
+   * mostrava cliente final e indicador.
+   */
+  corrigirDe: string[];
 }
 
 export function temMudanca(p: PropostaDeDistribuicao): boolean {
-  return p.entrar.length > 0 || p.sair.length > 0 || p.corrigirDe !== null;
+  return p.entrar.length > 0 || p.sair.length > 0 || p.corrigirDe.length > 0;
 }
 
 /**
@@ -71,8 +75,12 @@ export function proporDistribuicao(args: {
   ganhos: GanhoDoContato[];
   listasAtuais: string[];
   etapas: EtapaDeGanhoConfigurada[];
-  /** Em qual etapa de ganho a linha do tempo diz que ele chegou, se diz. */
-  etapaRegistrada?: string | null;
+  /**
+   * TODAS as etapas de ganho em que a linha do tempo diz que ele chegou. Não
+   * só a última: quem foi convertido errado e depois certo tem as duas, e a
+   * errada continuaria contando no filtro da etapa.
+   */
+  etapasRegistradas?: string[];
 }): PropostaDeDistribuicao | null {
   const { listasAtuais, etapas } = args;
 
@@ -91,7 +99,6 @@ export function proporDistribuicao(args: {
   const atuais = new Set(listasAtuais);
 
   const slugs = doContato.map((e) => e.slug);
-  const registrada = args.etapaRegistrada ?? null;
 
   return {
     etapa: slugs[0],
@@ -99,7 +106,9 @@ export function proporDistribuicao(args: {
     entrar: alvos.filter((id) => !atuais.has(id)),
     sair: [...atuais].filter((id) => geridas.has(id) && !alvos.includes(id)),
     // Só corrige a linha do tempo quando ela diz um tipo que o contato NÃO é.
-    // Quem ganhou em dois funis e tem um deles registrado está certo.
-    corrigirDe: registrada && !slugs.includes(registrada) ? registrada : null,
+    // Quem ganhou em dois funis e tem os dois registrados está certo.
+    corrigirDe: [...new Set(args.etapasRegistradas ?? [])].filter(
+      (s) => !slugs.includes(s)
+    ),
   };
 }
