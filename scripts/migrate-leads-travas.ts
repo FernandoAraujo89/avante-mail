@@ -72,6 +72,16 @@ async function main() {
   // Quem entrou por webhook antes da fase B pode estar sem estágio se a origem
   // mandou defaults sem `stage`. Sem estágio, a trava não o reconhece como
   // lead — e ele voltaria a entrar em campanha de parceiro.
+  //
+  // Quem foi CONVERTIDO em parceiro fica de fora (25/11/2026): ele também não
+  // tem estágio, e até aqui a entrega do webhook que convertia o devolvia à
+  // lista de leads. Como este script roda em TODO deploy, cada deploy
+  // transformava esses parceiros e clientes de volta em lead (30 de uma vez em
+  // 25/11), e eles ficavam fora das campanhas até a sincronização com o CRM
+  // convertê-los de novo. A conversão está na linha do tempo.
+  const { rows: temEventos } = await client.query(
+    `SELECT to_regclass('contact_events') IS NOT NULL AS existe`
+  );
   const { rowCount: semEstagio } = await client.query(
     `UPDATE contacts SET stage = 'novo'
       WHERE stage IS NULL
@@ -79,7 +89,16 @@ async function main() {
           SELECT cl.contact_id FROM contact_lists cl
           JOIN lists l ON l.id = cl.list_id AND l.kind = 'leads'
         )
-        AND acquired_at IS NOT NULL`
+        AND acquired_at IS NOT NULL` +
+      (temEventos[0]?.existe
+        ? `
+        AND NOT EXISTS (
+          SELECT 1 FROM contact_events e
+           WHERE e.contact_id = contacts.id
+             AND e.type = 'lead_stage_changed'
+             AND e.payload->>'acao' = 'convertido em parceiro'
+        )`
+        : "")
   );
   console.log(`[MIGRATE] Leads sem estágio corrigidos: ${semEstagio ?? 0}`);
 

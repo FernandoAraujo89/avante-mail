@@ -78,7 +78,23 @@ export async function aplicarMudancaDoLead(
   const mudarEtapa =
     mudanca.etapa !== null && mudanca.etapa.slug !== contato.stage;
 
-  if (!mudarQualificacao && !mudarEtapa) return resultado;
+  // Lead PARADO numa etapa que converte: ele já está nela (o webhook o criou
+  // direto no ganho, por exemplo), então não há chegada para provocar a
+  // conversão, e ele ficaria lead para sempre, fora da lista do ganho e das
+  // campanhas dela. A notícia de que ele continua ali converte, sem novo
+  // evento de etapa: ele não andou.
+  const converterParado =
+    !mudarEtapa &&
+    mudanca.etapa !== null &&
+    mudanca.etapa.slug === contato.stage &&
+    Boolean(mudanca.etapa.convertListId);
+
+  if (!mudarQualificacao && !mudarEtapa && !converterParado) return resultado;
+
+  if (converterParado && !mudarQualificacao) {
+    await converterParadoNaEtapa(contato, mudanca.etapa!, resultado);
+    return resultado;
+  }
 
   await db
     .update(contacts)
@@ -132,7 +148,36 @@ export async function aplicarMudancaDoLead(
     }
   }
 
+  if (converterParado) {
+    await converterParadoNaEtapa(contato, mudanca.etapa!, resultado);
+  }
+
   return resultado;
+}
+
+/** A conversão de quem já estava na etapa que converte (ver acima). */
+async function converterParadoNaEtapa(
+  contato: { id: string; stage: string | null },
+  etapa: LeadStageRow,
+  resultado: ResultadoDaMudanca
+): Promise<void> {
+  if (!etapa.convertListId) return;
+  if (etapa.stopsNurturing) {
+    resultado.percursosEncerrados += await encerrarPercursosDoContato(
+      contato.id,
+      `etapa "${etapa.label}" encerra a nutrição`
+    );
+  }
+  const conversao = await converterLeadEmParceiro(
+    { id: contato.id, stage: etapa.slug },
+    etapa.convertListId,
+    `etapa "${etapa.label}"`
+  );
+  if ("erro" in conversao) {
+    resultado.conversaoRecusada = conversao.erro;
+  } else {
+    resultado.convertidoPara = conversao.listaNome;
+  }
 }
 
 /**

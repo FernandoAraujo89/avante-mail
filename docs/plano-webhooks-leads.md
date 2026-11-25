@@ -319,6 +319,16 @@ conta quem chegou nela, e a taxa é sobre o último degrau antes do ganho).
 Junto: a entrega do webhook que converte o lead não o devolve mais à lista de
 leads. Migração `migrate-ganhos-por-funil.ts` (só a coluna).
 
+Dois acertos do mesmo dia, achados na publicação: (1) `migrate-leads-travas.ts`
+roda em todo deploy e devolvia à etapa `novo` quem não tinha estágio, estava
+na lista de leads e tinha data de entrada, o que incluía os convertidos pelo
+webhook (que voltavam à lista de leads): 30 parceiros e clientes viraram lead
+de novo no deploy de 25/11, e 15 no de 12/11. Agora quem tem a conversão na
+linha do tempo fica de fora. (2) Lead PARADO numa etapa que converte (criado
+pelo webhook direto no ganho) nunca convertia, porque não havia chegada;
+`aplicarMudancaDoLead` converte quando a notícia confirma que ele continua
+ali, sem novo evento de etapa.
+
 **Caminho de volta (23/10, fim da tarde) — todo lead existe no Hub:** o
 Fernando decidiu que não pode haver lead "sem funil conhecido": os funis do
 Hub são os do Campanhas. Token e webhook do Hub passaram a cobrir os SEIS
