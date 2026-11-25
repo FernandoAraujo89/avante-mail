@@ -25,7 +25,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatInt } from "@/lib/format";
+import { formatDateTime, formatInt } from "@/lib/format";
 
 interface ListaRef {
   id: string;
@@ -52,6 +52,16 @@ interface Conferencia {
   conferidos: number;
   linhas: Linha[];
   porLista: { id: string; name: string; entram: number; saem: number }[];
+  /** Desde quando a sincronização acerta as listas sozinha; null = desligado. */
+  automaticoDesde: string | null;
+}
+
+interface Resultado {
+  contatos: number;
+  entradas: number;
+  saidas: number;
+  etapasCorrigidas: number;
+  percursosEncerrados: number;
 }
 
 const plural = (n: number, um: string, varios: string) => (n === 1 ? um : varios);
@@ -62,7 +72,8 @@ const plural = (n: number, um: string, varios: string) => (n === 1 ? um : varios
  *
  * A conversão de quem ganha DAQUI PARA A FRENTE já cai na lista certa (etapa
  * de ganho por funil, em /leads/etapas). Esta tela arruma quem foi convertido
- * antes disso, e é sempre alguém que aplica: nada sai de lista sozinho.
+ * antes disso. Com o acerto automático ligado, a sincronização com o CRM faz
+ * isso sozinha a cada passada; desligado (o padrão), é alguém que aplica aqui.
  */
 export default function DistribuicaoPage() {
   const [dados, setDados] = useState<Conferencia | null>(null);
@@ -70,6 +81,7 @@ export default function DistribuicaoPage() {
   const [aviso, setAviso] = useState("");
   const [marcados, setMarcados] = useState<Set<string>>(new Set());
   const [confirmar, setConfirmar] = useState(false);
+  const [confirmarAutomatico, setConfirmarAutomatico] = useState<"ligar" | "desligar" | null>(null);
   const [salvando, setSalvando] = useState(false);
 
   const carregar = useCallback(async () => {
@@ -124,25 +136,10 @@ export default function DistribuicaoPage() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Erro ao redistribuir.");
-      const r = json.resultado as {
-        contatos: number;
-        entradas: number;
-        saidas: number;
-        etapasCorrigidas: number;
-        percursosEncerrados: number;
-      };
       const conferencia = json.conferencia as Conferencia;
       setDados(conferencia);
       setMarcados(new Set(conferencia.linhas.map((l) => l.id)));
-      setAviso(
-        `${formatInt(r.contatos)} ${plural(r.contatos, "contato acertado", "contatos acertados")}: ` +
-          `${formatInt(r.entradas)} ${plural(r.entradas, "entrada", "entradas")} em lista, ` +
-          `${formatInt(r.saidas)} ${plural(r.saidas, "saída", "saídas")}, ` +
-          `${formatInt(r.etapasCorrigidas)} ${plural(r.etapasCorrigidas, "ganho corrigido", "ganhos corrigidos")} na linha do tempo` +
-          (r.percursosEncerrados > 0
-            ? ` e ${formatInt(r.percursosEncerrados)} ${plural(r.percursosEncerrados, "automação encerrada", "automações encerradas")}.`
-            : ".")
-      );
+      setAviso(resumoDoAcerto(json.resultado as Resultado));
     } catch (err) {
       setErro(err instanceof Error ? err.message : String(err));
     } finally {
@@ -150,6 +147,51 @@ export default function DistribuicaoPage() {
       setConfirmar(false);
     }
   }
+
+  function resumoDoAcerto(r: Resultado): string {
+    return (
+      `${formatInt(r.contatos)} ${plural(r.contatos, "contato acertado", "contatos acertados")}: ` +
+      `${formatInt(r.entradas)} ${plural(r.entradas, "entrada", "entradas")} em lista, ` +
+      `${formatInt(r.saidas)} ${plural(r.saidas, "saída", "saídas")}, ` +
+      `${formatInt(r.etapasCorrigidas)} ${plural(r.etapasCorrigidas, "ganho corrigido", "ganhos corrigidos")} na linha do tempo` +
+      (r.percursosEncerrados > 0
+        ? ` e ${formatInt(r.percursosEncerrados)} ${plural(r.percursosEncerrados, "automação encerrada", "automações encerradas")}.`
+        : ".")
+    );
+  }
+
+  async function alternarAutomatico(ligar: boolean) {
+    setSalvando(true);
+    setErro("");
+    setAviso("");
+    try {
+      const res = await fetch("/api/leads/distribuicao", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ automatico: ligar }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error ?? "Erro ao mudar o acerto automático.");
+      const conferencia = json.conferencia as Conferencia;
+      setDados(conferencia);
+      setMarcados(new Set(conferencia.linhas.map((l) => l.id)));
+      const r = json.resultado as Resultado | null;
+      setAviso(
+        !ligar
+          ? "Acerto automático desligado. As listas ficam como estão."
+          : r && r.contatos > 0
+            ? `Acerto automático ligado. ${resumoDoAcerto(r)}`
+            : "Acerto automático ligado. Todos já estavam na lista certa."
+      );
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSalvando(false);
+      setConfirmarAutomatico(null);
+    }
+  }
+
+  const automatico = Boolean(dados?.automaticoDesde);
 
   return (
     <>
@@ -243,6 +285,57 @@ export default function DistribuicaoPage() {
           )}
         </CardContent>
       </Card>
+
+      {dados?.configurada ? (
+        <Card className="mb-6">
+          <CardContent className="flex flex-wrap items-start justify-between gap-4 py-4 text-sm">
+            <div className="grid max-w-3xl gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium">Acerto automático</span>
+                {automatico ? (
+                  <Badge variant="success">Ligado</Badge>
+                ) : (
+                  <Badge variant="secondary">Desligado</Badge>
+                )}
+              </div>
+              {automatico ? (
+                <p className="text-muted-foreground">
+                  Ligado desde {formatDateTime(dados.automaticoDesde)}. A cada
+                  sincronização com o CRM (de 5 em 5 minutos) o sistema confere
+                  o funil em que cada parceiro ou cliente ganhou e o deixa na
+                  lista daquele funil. Quem aparecer na tabela abaixo é acertado
+                  na próxima passada.
+                </p>
+              ) : (
+                <p className="text-muted-foreground">
+                  Desligado, o sistema só aponta quem está na lista errada e
+                  alguém aplica aqui. Ligado, a sincronização com o CRM acerta
+                  sozinha, de 5 em 5 minutos, e as listas seguem o que o CRM
+                  diz.
+                </p>
+              )}
+              <p className="text-xs text-muted-foreground">
+                Com o acerto ligado, o CRM manda: colocar à mão um cliente final
+                na lista de parceiros não dura até a próxima passada. Para ele
+                ficar nas duas, o negócio ganho precisa existir nos dois funis.
+              </p>
+            </div>
+            {automatico ? (
+              <Button
+                variant="outline"
+                onClick={() => setConfirmarAutomatico("desligar")}
+                disabled={salvando}
+              >
+                Desligar
+              </Button>
+            ) : (
+              <Button onClick={() => setConfirmarAutomatico("ligar")} disabled={salvando}>
+                Ligar o acerto automático
+              </Button>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
 
       {dados?.configurada && linhas.length > 0 ? (
         <>
@@ -390,6 +483,65 @@ export default function DistribuicaoPage() {
               {salvando
                 ? "Redistribuindo..."
                 : `Redistribuir ${formatInt(escolhidas.length)} ${plural(escolhidas.length, "contato", "contatos")}`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={confirmarAutomatico !== null}
+        onOpenChange={(aberto) => !aberto && !salvando && setConfirmarAutomatico(null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {confirmarAutomatico === "desligar"
+                ? "Desligar o acerto automático"
+                : "Ligar o acerto automático"}
+            </DialogTitle>
+            <DialogDescription>
+              {confirmarAutomatico === "desligar" ? (
+                "A sincronização para de acertar as listas. Ninguém volta para a lista em que estava, e quem ganhar daqui para a frente continua entrando direto na lista do funil."
+              ) : linhas.length > 0 ? (
+                <>
+                  <span className="font-medium text-foreground">
+                    {formatInt(linhas.length)}{" "}
+                    {plural(linhas.length, "contato é acertado", "contatos são acertados")}
+                  </span>{" "}
+                  agora, e daqui para a frente a sincronização com o CRM mantém
+                  cada parceiro e cliente na lista do funil que ganhou.
+                </>
+              ) : (
+                "Todos já estão na lista certa. Daqui para a frente a sincronização com o CRM mantém cada parceiro e cliente na lista do funil que ganhou."
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          {confirmarAutomatico === "ligar" ? (
+            <p className="text-xs text-muted-foreground">
+              É uma correção: as automações com gatilho de entrada em lista não
+              disparam para quem só está sendo arrumado, e quem sai de uma lista
+              tem as automações em andamento encerradas. Cada mudança fica
+              registrada na linha do tempo do contato.
+            </p>
+          ) : null}
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setConfirmarAutomatico(null)}
+              disabled={salvando}
+            >
+              Cancelar
+            </Button>
+            <Button
+              variant={confirmarAutomatico === "desligar" ? "destructive" : "default"}
+              onClick={() => alternarAutomatico(confirmarAutomatico === "ligar")}
+              disabled={salvando}
+            >
+              {salvando
+                ? "Salvando..."
+                : confirmarAutomatico === "desligar"
+                  ? "Desligar"
+                  : "Ligar e acertar agora"}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -13,6 +13,7 @@ import {
 import { emLotes } from "@/lib/db/lotes";
 import { ehEtapaDeGanho, listarEtapas } from "@/lib/leads/etapas";
 import { lerFunisDaUltimaPassada } from "@/lib/pipedrive/funis";
+import { getSetting, setSetting } from "@/lib/settings";
 import {
   etapasDeGanhoConfiguradas,
   proporDistribuicao,
@@ -24,8 +25,14 @@ import {
 /**
  * A conferência das listas pelos ganhos do CRM (a regra está em
  * `distribuicao.ts`): lê o espelho dos negócios, compara com as listas de cada
- * contato e diz quem precisa mudar. Aplicar é sempre um ato de alguém, na tela
- * `/leads/distribuicao` — tirar gente de lista em massa não roda sozinho.
+ * contato e diz quem precisa mudar.
+ *
+ * Quem aplica: alguém, na tela `/leads/distribuicao`, ou a própria
+ * sincronização com o CRM, a cada passada, quando o acerto automático está
+ * LIGADO (desligado por padrão: tirar gente de lista sozinho é escolha de quem
+ * administra, não efeito colateral de um deploy). Ligado, o CRM manda: quem tem
+ * negócio ganho num funil configurado fica na lista daquele funil, e colocá-lo
+ * à mão na lista de outro tipo não dura até a passada seguinte.
  *
  * Só olha PARCEIRO/CLIENTE (`stage` nulo). Lead com negócio ganho é assunto da
  * sincronização, que o converte para a lista certa na passada seguinte.
@@ -36,6 +43,21 @@ const LOTE = 5_000;
 
 /** Marca dos eventos gravados pela conferência (linha do tempo do contato). */
 const ORIGEM = "ganhos-por-funil";
+
+/** Valor: quando foi ligado (ISO); ausente = desligado. */
+export const CHAVE_ACERTO_AUTOMATICO = "leads_ganhos_por_funil_automatico";
+
+export async function acertoAutomaticoLigadoEm(): Promise<string | null> {
+  return (await getSetting(CHAVE_ACERTO_AUTOMATICO)) || null;
+}
+
+export async function ligarAcertoAutomatico(agora = new Date()): Promise<void> {
+  await setSetting(CHAVE_ACERTO_AUTOMATICO, agora.toISOString());
+}
+
+export async function desligarAcertoAutomatico(): Promise<void> {
+  await setSetting(CHAVE_ACERTO_AUTOMATICO, null);
+}
 
 interface ListaRef {
   id: string;
@@ -297,17 +319,32 @@ export interface ResultadoDaDistribuicao {
  * cliente final que estava recebendo a trilha de parceiro).
  */
 export async function aplicarDistribuicao(ids: string[]): Promise<ResultadoDaDistribuicao> {
-  const db = getDb();
-  const resultado: ResultadoDaDistribuicao = {
-    contatos: 0,
-    entradas: 0,
-    saidas: 0,
-    etapasCorrigidas: 0,
-    percursosEncerrados: 0,
-  };
-  if (ids.length === 0) return resultado;
+  if (ids.length === 0) return resultadoVazio();
+  return aplicar(await analisar(ids), false);
+}
 
-  const { conferencia, propostas } = await analisar(ids);
+/**
+ * O acerto automático: aplica a conferência INTEIRA, sem ninguém escolher. É o
+ * que a sincronização com o CRM chama no fim de cada passada, com o
+ * interruptor ligado, e o que roda na hora em que alguém liga. Não olha o
+ * interruptor: quem chama decide. Sem nada a acertar, só lê.
+ */
+export async function acertarListasPelosGanhos(): Promise<ResultadoDaDistribuicao> {
+  return aplicar(await analisar(), true);
+}
+
+function resultadoVazio(): ResultadoDaDistribuicao {
+  return { contatos: 0, entradas: 0, saidas: 0, etapasCorrigidas: 0, percursosEncerrados: 0 };
+}
+
+async function aplicar(
+  { conferencia, propostas }: Analise,
+  automatico: boolean
+): Promise<ResultadoDaDistribuicao> {
+  const db = getDb();
+  const resultado = resultadoVazio();
+  // Na linha do tempo fica dito se foi alguém na tela ou a sincronização.
+  const marca = automatico ? { origem: ORIGEM, automatico: true } : { origem: ORIGEM };
   const nomeDaLista = new Map(
     conferencia.linhas.flatMap((l) => [...l.entrar, ...l.sair].map((x) => [x.id, x.name] as const))
   );
@@ -337,7 +374,7 @@ export async function aplicarDistribuicao(ids: string[]): Promise<ResultadoDaDis
         eventos.map((e) => ({
           contactId,
           type: e.type,
-          payload: { listId: e.listId, origem: ORIGEM },
+          payload: { listId: e.listId, ...marca },
           processedAt: agora,
         }))
       );

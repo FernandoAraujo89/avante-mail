@@ -9,6 +9,10 @@ import {
 } from "@/lib/db";
 import { listarEtapas } from "@/lib/leads/etapas";
 import { listarQualificacoes } from "@/lib/leads/qualificacoes";
+import {
+  acertarListasPelosGanhos,
+  acertoAutomaticoLigadoEm,
+} from "@/lib/leads/distribuicao-db";
 import { aplicarMudancaDoLead } from "@/lib/leads/mudanca";
 import { aplicarTagsDePerda, tagsDePerdaLigadasEm } from "@/lib/leads/tags-de-perda-aplicar";
 import { contatosPorEnderecos } from "@/lib/contatos/enderecos";
@@ -85,6 +89,8 @@ export interface ResultadoDaSincronizacao {
   convertidos?: number;
   semContato?: number;
   recusas?: number;
+  /** Parceiros e clientes levados à lista do funil que ganharam (acerto automático). */
+  listasAcertadas?: number;
 }
 
 // Avisos que só fazem sentido uma vez por processo — sem isto o worker
@@ -404,10 +410,34 @@ export async function sincronizarPipedrive(args?: {
     await setSetting(`${chaves.desde}:${funilId}`, marca);
   }
 
+  // 4. Quem JÁ é parceiro ou cliente fica na lista do funil que ganhou. O lead
+  // que ganha entra direto na lista certa (passo 3); isto cuida de quem foi
+  // convertido antes de o ganho ser separado por funil, de quem ganhou em outro
+  // funil depois e de quem foi parar à mão na lista de outro tipo. Só com o
+  // interruptor de /leads/distribuicao ligado (desligado por padrão), e com
+  // try próprio: uma falha aqui não desfaz a passada que já foi gravada.
+  let listasAcertadas = 0;
+  if (await acertoAutomaticoLigadoEm()) {
+    try {
+      const acerto = await acertarListasPelosGanhos();
+      listasAcertadas = acerto.contatos;
+      if (acerto.contatos > 0) {
+        console.log(
+          `${ROTULO} ganhos por funil: ${acerto.contatos} contato(s) acertado(s), ${acerto.entradas} entrada(s) em lista, ${acerto.saidas} saída(s), ${acerto.etapasCorrigidas} ganho(s) corrigido(s) na linha do tempo, ${acerto.percursosEncerrados} automação(ões) encerrada(s)`
+        );
+      }
+    } catch (error) {
+      console.error(
+        `${ROTULO} acerto das listas pelos ganhos falhou: ${error instanceof Error ? error.message : String(error)}`
+      );
+    }
+  }
+
   return {
     rodou: true,
     funis: funis.length,
     deals: lidos.size,
+    listasAcertadas,
     ...contagem,
   };
 }

@@ -309,8 +309,8 @@ compara com as listas de cada parceiro/cliente e propõe entrar na lista do
 funil que ganhou e sair das outras listas de etapa de ganho
 (`lib/leads/distribuicao.ts`, pura; `distribuicao-db.ts`). Só fala de quem
 tem negócio ganho num funil configurado: contato sem ganho no CRM fica onde
-está. Quem ganhou em dois funis fica nas duas listas. Aplicar é sempre um ato
-de alguém na tela, e é correção: os eventos de lista ficam na linha do tempo
+está. Quem ganhou em dois funis fica nas duas listas. Aplica alguém na tela
+(ou a sincronização, com o acerto automático ligado, ver adiante), e é correção: os eventos de lista ficam na linha do tempo
 já processados (nenhuma automação de "entrou na lista" dispara), a chegada
 registrada em `comprou` passa a dizer a etapa certa (`paraAntes` guarda a
 antiga) e quem sai de uma lista tem os percursos em andamento encerrados. No
@@ -338,6 +338,23 @@ parceiro WL. A conferência agora corrige TODAS as chegadas em etapa de ganho
 que não são do contato. O filtro e o cartão passaram a contar só quem continua
 convertido (negócio reaberto no CRM devolve o contato a lead), e os textos
 deixaram de chamar todo ganho de "parceiro": o selo da linha é o nome da etapa.
+
+Acerto automático (25/11, pedido do Fernando: "o sistema deve verificar no Hub
+qual o tipo de cliente e, quando fechar, encaminhar para a lista certa"). O
+Hub não tem campo de tipo de cliente: o tipo É o funil do negócio ganho, e é
+por ele que tudo se decide. Quem ganha já entrava na lista certa; faltava o
+sistema manter sozinho quem já era parceiro ou cliente. Agora a sincronização
+com o CRM, no fim de cada passada (passo 4 de `lib/pipedrive/sync.ts`), aplica
+a conferência inteira (`acertarListasPelosGanhos`), com o interruptor de
+`/leads/distribuicao` LIGADO (`app_settings.leads_ganhos_por_funil_automatico`,
+desligado por padrão; ligar acerta todos na hora). Mesmas garantias do acerto
+na tela (evento já processado, percurso encerrado para quem sai de lista), e o
+evento leva `automatico: true`. Ligado, o CRM manda: quem tem negócio ganho só
+em Cliente Final e é posto à mão na lista de parceiros sai na passada seguinte;
+para ficar nas duas, o ganho precisa existir nos dois funis. O acerto tem try
+próprio, e uma falha nele não desfaz a passada. Conferência de ponta a ponta:
+`npx tsx scripts/testar-acerto-automatico.ts` (banco de desenvolvimento, CRM de
+mentira; não roda onde há etapa de ganho de verdade configurada).
 
 **Caminho de volta (23/10, fim da tarde) — todo lead existe no Hub:** o
 Fernando decidiu que não pode haver lead "sem funil conhecido": os funis do
