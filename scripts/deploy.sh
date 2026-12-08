@@ -1,51 +1,71 @@
 #!/usr/bin/env bash
-# Deploy do Avante Mail para o VPS Contabo (stack em Docker Compose).
+# Deploy do Avante Mail para a VM nova (stack em Docker Compose, desde 08/12/2026).
 # Uso: ./scripts/deploy.sh  (a partir da raiz do projeto)
 #
 # Antes, exporte o destino (fora do repositório, que é público):
-#   export AVANTE_DEPLOY_SERVER=usuario@ip-do-vps
+#   export AVANTE_DEPLOY_SERVER=usuario@ip-da-vm
+#
+# Na VM nova o root não entra por ssh. O usuário do deploy só tem sudo para
+# um comando, /usr/local/bin/avante-mail, mantido pela infra:
+#   enviar  copia ~/avante-mail-envio/ para /root/avante-mail/
+#   migrar  constrói a imagem e roda scripts/migrate-*.ts
+#   up      docker compose up -d --build
+#   logs    logs de um serviço
+# compose.yaml e os .env ficam com a infra: o enviar não toca neles, então
+# mudança nesses arquivos é pedida à infra, não feita por aqui.
 set -euo pipefail
 
-SERVER="${AVANTE_DEPLOY_SERVER:?defina AVANTE_DEPLOY_SERVER (ex.: export AVANTE_DEPLOY_SERVER=usuario@ip-do-vps)}"
-DIR=/root/avante-mail
+SERVER="${AVANTE_DEPLOY_SERVER:?defina AVANTE_DEPLOY_SERVER (ex.: export AVANTE_DEPLOY_SERVER=usuario@ip-da-vm)}"
+ENVIO=avante-mail-envio
+# Caminho completo: o secure_path do sudo não inclui /usr/local/bin.
+CMD="sudo -n /usr/local/bin/avante-mail"
+
+# As migrações rodam a cada deploy (são idempotentes). Sem o "migrar" no
+# comando da infra, o app novo subiria sem as colunas que o código espera.
+# SEM_MIGRACAO=1 pula a etapa, só para quando se sabe que o deploy não mexe
+# no banco.
+if ! ssh "$SERVER" "grep -q '^ *migrar)' /usr/local/bin/avante-mail"; then
+  if [ "${SEM_MIGRACAO:-}" != "1" ]; then
+    echo "✗ O comando avante-mail da VM ainda não tem 'migrar'. Peça à infra para incluir,"
+    echo "  ou rode com SEM_MIGRACAO=1 se este deploy não tem migração nova."
+    exit 1
+  fi
+  echo "! Sem etapa de migração (SEM_MIGRACAO=1)."
+  MIGRAR=0
+else
+  MIGRAR=1
+fi
 
 echo "→ Enviando arquivos..."
-# .env.local e .env NÃO são enviados: os do servidor são a fonte da verdade
-# em produção (.env.local = envs do app; .env = segredos de interpolação do
-# compose). O exclude de uploads é ANCORADO (/uploads) — sem a âncora o rsync
-# também pularia app/uploads/ e app/api/uploads/ (rotas do código!).
-# --delete: o servidor espelha o fonte, removendo arquivos que foram apagados
-# no repositório (senão órfãos, ex.: rotas removidas, quebram o build). Os
-# caminhos com --exclude ficam protegidos e nunca são apagados.
+# .env.local, .env e compose.yaml NÃO são enviados: os da VM são da infra.
+# O exclude de uploads é ANCORADO (/uploads); sem a âncora o rsync também
+# pularia app/uploads/ e app/api/uploads/ (rotas do código!).
+# --delete: a pasta de envio espelha o fonte, removendo arquivos apagados no
+# repositório (senão órfãos, ex.: rotas removidas, quebram o build).
 rsync -az --delete --exclude node_modules --exclude .next --exclude .git \
-  --exclude .env.local --exclude .env --exclude /uploads ./ "$SERVER:$DIR/"
+  --exclude '.env*' --exclude compose.yaml --exclude /uploads \
+  ./ "$SERVER:$ENVIO/"
 
-echo "→ Build da imagem, migrações e subida dos contêineres..."
-# --wait segura até os healthchecks passarem (sem ele, as migrações correm
-# antes do Postgres aceitar conexões no primeiro boot do volume).
-# O `|| exit 1` no loop é obrigatório: sem ele, só o status da ÚLTIMA
-# migração contaria e falhas anteriores passariam em silêncio.
-ssh "$SERVER" "cd $DIR \
-  && sed -i 's|^NEXT_PUBLIC_BASE_URL=.*$|NEXT_PUBLIC_BASE_URL=https://campanhas.avantetools.com.br|' .env.local \
-  && docker compose build \
-  && docker compose up -d --wait db redis \
-  && for m in scripts/migrate-*.ts; do \
-       [ -e \"\$m\" ] || continue; \
-       echo \"  migrando: \$m\"; \
-       docker compose run --rm --no-deps app npx tsx \"\$m\" || exit 1; \
-     done \
-  && docker compose up -d \
-  && docker image prune -f >/dev/null"
+echo "→ Copiando para a pasta do projeto..."
+ssh "$SERVER" "$CMD enviar"
+
+if [ "$MIGRAR" = "1" ]; then
+  echo "→ Build da imagem e migrações..."
+  ssh "$SERVER" "$CMD migrar"
+fi
+
+echo "→ Subida dos contêineres..."
+ssh "$SERVER" "$CMD up"
 
 echo "→ Verificando saúde do app..."
-ssh "$SERVER" 'for i in $(seq 1 30); do
-  if curl -sf -m 5 http://127.0.0.1:3000/api/health | grep -q "\"ok\":true"; then
-    echo "  health OK"; exit 0
+ssh "$SERVER" "for i in \$(seq 1 30); do
+  if curl -sf -m 5 http://127.0.0.1:3000/api/health | grep -q '\"ok\":true'; then
+    echo '  health OK'; exit 0
   fi
   sleep 2
 done
-echo "  FALHA: app não respondeu saudável em 60s"
-cd /root/avante-mail && docker compose logs --tail 30 app
-exit 1'
+echo '  FALHA: app não respondeu saudável em 60s'
+$CMD logs app 30
+exit 1"
 
-echo "✓ Deploy concluído — https://campanhas.avantetools.com.br"
+echo "✓ Deploy concluído: https://campanhas.avantetools.com.br"
